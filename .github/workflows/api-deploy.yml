@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 45
     env:
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'eastus' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,15 +58,15 @@ jobs:
         env:
           POSTGRES_ADMIN_PASSWORD: ${{ secrets.POSTGRES_ADMIN_PASSWORD }}
         run: |
-          az deployment group create \
+          az deployment sub create \
             --name pulse-api \
-            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --location "$AZURE_LOCATION" \
             --template-file api/infra/main.bicep \
-            --parameters location="${{ vars.AZURE_LOCATION || 'eastus' }}" \
+            --parameters resourceGroupName="$AZURE_RESOURCE_GROUP" \
+              location="$AZURE_LOCATION" \
               postgresAdminPassword="$POSTGRES_ADMIN_PASSWORD"
-          web_app_name=$(az deployment group show \
+          web_app_name=$(az deployment sub show \
             --name pulse-api \
-            --resource-group "$AZURE_RESOURCE_GROUP" \
             --query properties.outputs.webAppName.value \
             --output tsv)
           echo "web_app_name=$web_app_name" >> "$GITHUB_OUTPUT"
