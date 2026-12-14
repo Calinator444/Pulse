@@ -1,0 +1,4 @@
+project_id     = "your-gcp-project-id"
+region         = "us-central1"
+container_image = "us-central1-docker.pkg.dev/your-gcp-project-id/pulse-api-containers/pulse-api:latest"
+db_password    = "replace-with-a-strong-password"
