@@ -51,20 +51,25 @@ export default function RootLayout() {
     if (!session?.expiresIn) return;
     const delay = Math.max(
       1000,
-      (session.issuedAt + session.expiresIn - Math.min(60, session.expiresIn / 2)) *
+      (session.issuedAt +
+        session.expiresIn -
+        Math.min(60, session.expiresIn / 2)) *
         1000 -
         Date.now(),
     );
-    const timer = setTimeout(async () => {
-      try {
-        const refreshed = await refreshSession(session);
-        await saveSession(refreshed);
-        setSession(new TokenResponse(refreshed.getRequestConfig()));
-      } catch {
-        await saveSession(null).catch(() => {});
-        setSession(null);
-      }
-    }, Math.min(delay, 2147483647));
+    const timer = setTimeout(
+      async () => {
+        try {
+          const refreshed = await refreshSession(session);
+          await saveSession(refreshed);
+          setSession(new TokenResponse(refreshed.getRequestConfig()));
+        } catch {
+          await saveSession(null).catch(() => {});
+          setSession(null);
+        }
+      },
+      Math.min(delay, 2147483647),
+    );
     return () => clearTimeout(timer);
   }, [session]);
 

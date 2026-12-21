@@ -1,5 +1,6 @@
 import { clientId, discovery, redirectUri } from '@/utils/keycloak';
 import * as AuthSession from 'expo-auth-session';
+import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -13,19 +14,21 @@ export default function Auth({
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [state, setState] = useState(() => Crypto.randomUUID());
   const [request, , promptAsync] = AuthSession.useAuthRequest(
     {
       clientId,
       redirectUri,
       responseType: AuthSession.ResponseType.Code,
       scopes: ['openid', 'profile', 'email'],
+      state,
       usePKCE: true,
     },
     discovery,
   );
 
   const signIn = async () => {
-    if (!request || !discovery) return;
+    if (!request || request.state !== state || !discovery) return;
     setError('');
     setLoading(true);
     try {
@@ -54,6 +57,7 @@ export default function Auth({
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to sign in.');
     } finally {
+      setState(Crypto.randomUUID());
       setLoading(false);
     }
   };
@@ -78,7 +82,13 @@ export default function Auth({
       ) : null}
       <Pressable
         onPress={signIn}
-        disabled={!request || !discovery || !clientId || loading}
+        disabled={
+          !request ||
+          request.state !== state ||
+          !discovery ||
+          !clientId ||
+          loading
+        }
         className="bg-white rounded-lg py-3 mt-2">
         <Text className="text-black font-lexend-extraBold text-sm text-center">
           {loading ? 'Signing in...' : 'Sign In'}
