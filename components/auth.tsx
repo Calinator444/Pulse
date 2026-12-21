@@ -1,35 +1,61 @@
-import { supabase } from '@/utils/supabase';
+import { clientId, discovery, redirectUri } from '@/utils/keycloak';
+import * as AuthSession from 'expo-auth-session';
+import * as WebBrowser from 'expo-web-browser';
 import React, { useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
-export default function Auth() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+WebBrowser.maybeCompleteAuthSession();
+
+export default function Auth({
+  onSignIn,
+}: {
+  onSignIn: (session: AuthSession.TokenResponse) => Promise<void>;
+}) {
   const [loading, setLoading] = useState(false);
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [error, setError] = useState('');
+  const [request, , promptAsync] = AuthSession.useAuthRequest(
+    {
+      clientId,
+      redirectUri,
+      responseType: AuthSession.ResponseType.Code,
+      scopes: ['openid', 'profile', 'email'],
+      usePKCE: true,
+    },
+    discovery,
+  );
 
-  const signInWithEmail = async () => {
+  const signIn = async () => {
+    if (!request || !discovery) return;
+    setError('');
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-    if (error) Alert.alert('Error', error.message);
-    setLoading(false);
-  };
-
-  const signUpWithEmail = async () => {
-    setLoading(true);
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-    });
-    if (error) {
-      Alert.alert('Error', error.message);
-    } else {
-      Alert.alert('Success', 'Check your email for a confirmation link.');
+    try {
+      const result = await promptAsync();
+      if (result.type === 'success') {
+        if (!result.params.code || !request.codeVerifier) {
+          throw new Error('The authorization response was incomplete.');
+        }
+        const session = await AuthSession.exchangeCodeAsync(
+          {
+            clientId,
+            code: result.params.code,
+            redirectUri,
+            extraParams: { code_verifier: request.codeVerifier },
+          },
+          discovery,
+        );
+        if (!session.accessToken)
+          throw new Error('No access token was returned.');
+        await onSignIn(session);
+      } else if (result.type === 'error') {
+        throw new Error(result.error?.message || 'Authorization failed.');
+      } else if (result.type === 'locked') {
+        throw new Error('A sign-in is already in progress.');
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to sign in.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
@@ -38,41 +64,24 @@ export default function Auth() {
         Pulse
       </Text>
       <Text className="font-lexend-extraLight text-muted-alt text-center text-sm mb-4">
-        {isSignUp ? 'Create an account to get started' : 'Sign in to continue'}
+        Sign in to continue
       </Text>
-
-      <TextInput
-        value={email}
-        onChangeText={setEmail}
-        placeholder="Email"
-        placeholderTextColor="#666"
-        autoCapitalize="none"
-        keyboardType="email-address"
-        className="bg-white/10 rounded-lg px-4 py-3 text-white font-lexend-extraLight"
-      />
-      <TextInput
-        value={password}
-        onChangeText={setPassword}
-        placeholder="Password"
-        placeholderTextColor="#666"
-        secureTextEntry
-        className="bg-white/10 rounded-lg px-4 py-3 text-white font-lexend-extraLight"
-      />
-
+      {!discovery || !clientId ? (
+        <Text accessibilityRole="alert" className="text-white text-center">
+          Configure the Keycloak issuer and client ID to sign in.
+        </Text>
+      ) : null}
+      {error ? (
+        <Text accessibilityRole="alert" className="text-white text-center">
+          {error}
+        </Text>
+      ) : null}
       <Pressable
-        onPress={isSignUp ? signUpWithEmail : signInWithEmail}
-        disabled={loading}
+        onPress={signIn}
+        disabled={!request || !discovery || !clientId || loading}
         className="bg-white rounded-lg py-3 mt-2">
         <Text className="text-black font-lexend-extraBold text-sm text-center">
-          {loading ? 'Loading...' : isSignUp ? 'Sign Up' : 'Sign In'}
-        </Text>
-      </Pressable>
-
-      <Pressable onPress={() => setIsSignUp(!isSignUp)}>
-        <Text className="text-white/60 font-lexend-extraLight text-sm text-center mt-2">
-          {isSignUp
-            ? 'Already have an account? Sign In'
-            : "Don't have an account? Sign Up"}
+          {loading ? 'Signing in...' : 'Sign In'}
         </Text>
       </Pressable>
     </View>

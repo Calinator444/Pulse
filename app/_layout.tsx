@@ -12,8 +12,8 @@ import '../global.css';
 
 import Auth from '@/components/auth';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { supabase } from '@/utils/supabase';
-import { Session } from '@supabase/supabase-js';
+import { readSession, refreshSession, saveSession } from '@/utils/keycloak';
+import { TokenResponse } from 'expo-auth-session';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 export const unstable_settings = {
@@ -22,30 +22,63 @@ export const unstable_settings = {
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<TokenResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setLoading(false);
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-    });
-
-    return () => subscription.unsubscribe();
+    let active = true;
+    const restore = async () => {
+      try {
+        let stored = await readSession();
+        if (stored) {
+          stored = await refreshSession(stored);
+          await saveSession(stored);
+        }
+        if (active) setSession(stored);
+      } catch {
+        await saveSession(null).catch(() => {});
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    restore();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (!session?.expiresIn) return;
+    const delay = Math.max(
+      1000,
+      (session.issuedAt + session.expiresIn - Math.min(60, session.expiresIn / 2)) *
+        1000 -
+        Date.now(),
+    );
+    const timer = setTimeout(async () => {
+      try {
+        const refreshed = await refreshSession(session);
+        await saveSession(refreshed);
+        setSession(new TokenResponse(refreshed.getRequestConfig()));
+      } catch {
+        await saveSession(null).catch(() => {});
+        setSession(null);
+      }
+    }, Math.min(delay, 2147483647));
+    return () => clearTimeout(timer);
+  }, [session]);
 
   if (loading) return null;
 
   if (!session) {
     return (
       <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <Auth />
+        <Auth
+          onSignIn={async (newSession) => {
+            await saveSession(newSession);
+            setSession(newSession);
+          }}
+        />
         <StatusBar style="auto" />
       </ThemeProvider>
     );
